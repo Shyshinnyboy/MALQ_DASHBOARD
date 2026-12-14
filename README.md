@@ -3,7 +3,7 @@
 Panel de ventas hecho con **Streamlit** sobre una base de datos **SQLite**. Convierte las
 consultas SQL de clase en una página interactiva con indicadores, gráficas y tablas.
 
-![Vista del panel: indicadores y evolución mensual de ingresos](docs/captura.png)
+![Vista del panel: título con el autor y gráfica de pedidos con y sin fecha](docs/captura.png)
 
 ## Contenido
 
@@ -17,25 +17,26 @@ consultas SQL de clase en una página interactiva con indicadores, gráficas y t
 ## Descripción del proyecto
 
 La aplicación lee `data/test.db` (tablas `sales_uuid`, `products_uuid` y `stores_uuid`) en
-modo solo lectura y muestra:
+modo solo lectura. Está pensada para alguien sin conocimientos técnicos: cada sección empieza
+con una frase que resume el dato, sigue con la gráfica y termina con la consulta SQL de la
+que sale.
 
 | Sección | Qué enseña |
 | --- | --- |
-| Indicadores | Ingresos, número de transacciones, unidades vendidas y ticket medio. |
-| Evolución mensual | Gráfica de barras con los ingresos de cada mes. |
-| Top 10 productos | Los productos que más ingresan, en gráfica y en tabla. |
-| Ingresos por categoría | Reparto de las ventas entre categorías. |
-| Consultas de clase | Tres consultas de la tarea del 6/11: ventas por tienda, productos con más de *N* unidades (`HAVING`) y catálogo de una categoría. |
-| Consultas SQL | El SQL exacto que hay detrás de cada resultado, con los filtros aplicados. |
+| 1. Pedidos con y sin fecha | Barras con cuántos pedidos tienen la fecha a `NULL` y cuántos la tienen bien. |
+| 2. Unidades por producto y día | Barras apiladas con las unidades vendidas de cada producto en cada día del último mes con datos. |
+| 3. Categorías vendidas | Tarta con el reparto por categoría de todo el histórico, incluidos los pedidos sin fecha. |
+| 4. Panel general | Indicadores, evolución mensual, top 10 de productos, ingresos por categoría y tres consultas de la tarea de SQL, con filtros por categoría y tienda. |
 
-Los filtros de **categoría** y **tienda** de la barra lateral afectan a todo el panel. Cada
-gráfica lleva título, ejes rotulados y un *tooltip* con el detalle al pasar el ratón.
+Todas las gráficas llevan título, ejes rotulados y un *tooltip* con el detalle al pasar el
+ratón.
 
 Dos detalles de los datos que el panel avisa en pantalla en lugar de esconder:
 
-- Solo 94 de las 201 ventas tienen fecha, así que la evolución mensual se calcula con esas.
+- El último mes con datos (enero de 2026) solo tiene un pedido, así que la gráfica de la
+  sección 2 sale casi vacía. Un desplegable permite ver cualquier otro mes.
 - Algunas ventas apuntan a productos o tiendas que no están en el catálogo; se agrupan como
-  «(sin producto)» y «(sin tienda)».
+  «(sin producto)», «(sin categoría)» y «(sin tienda)».
 
 ## Instalación
 
