@@ -1,7 +1,8 @@
 """MALQ · panel de ventas sobre SQLite (Streamlit).
 
 Consulta la base de datos de prueba (data/test.db) y representa los resultados:
-KPIs, evolución mensual, productos más vendidos y reparto por categoría.
+KPIs, evolución mensual, productos más vendidos, reparto por categoría y ventas
+por tienda, cada uno con su gráfica (Altair) y su tabla de datos.
 
 Arranque:  uv run streamlit run app.py
 """
@@ -9,13 +10,17 @@ Arranque:  uv run streamlit run app.py
 import sqlite3
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
+AUTOR = "Manuel Landeira"
 DB = Path(__file__).parent / "data" / "test.db"
+COLOR = "#0e6f68"
 
 st.set_page_config(page_title="MALQ · ventas", layout="wide")
 st.title("MALQ · ventas")
+st.markdown(f"**Autor:** {AUTOR}")
 st.caption("Consulta a `data/test.db` · tablas sales_uuid, products_uuid, stores_uuid")
 
 
@@ -160,6 +165,7 @@ with st.sidebar:
     st.subheader("Filtros")
     sel_cat = st.multiselect("Categoría", categorias, placeholder="Todas")
     sel_tie = st.multiselect("Tienda", tiendas, placeholder="Todas")
+    st.caption(f"Práctica de Streamlit · {AUTOR}")
     st.caption(
         f"Sin correspondencia en el catálogo: {int(huerfanos['productos'])} ventas sin producto, "
         f"{int(huerfanos['tiendas'])} sin tienda. Se agrupan como «(sin producto)» / «(sin tienda)»."
@@ -185,6 +191,25 @@ def euros(valor: float) -> str:
     return f"{texto} €"
 
 
+def barras(df: pd.DataFrame, etiqueta: str, valor: str, titulo: str,
+           eje_etiqueta: str, eje_valor: str, detalle: list[alt.Tooltip]) -> alt.Chart:
+    """Barras horizontales ordenadas de mayor a menor, con título, ejes y tooltip."""
+    return (
+        alt.Chart(df, title=titulo)
+        .mark_bar(color=COLOR, cornerRadiusEnd=3)
+        .encode(
+            x=alt.X(f"{valor}:Q", title=eje_valor),
+            y=alt.Y(f"{etiqueta}:N", sort="-x", title=eje_etiqueta,
+                    axis=alt.Axis(labelLimit=220)),
+            tooltip=detalle,
+        )
+        .properties(height=max(180, 28 * len(df)))
+    )
+
+
+TIP_INGRESOS = alt.Tooltip("ingresos:Q", title="Ingresos (€)", format=",.2f")
+TIP_UNIDADES = alt.Tooltip("unidades:Q", title="Unidades", format=",d")
+
 kpis = consultar(SQL_KPIS.format(filtro=filtro), params).iloc[0]
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Ingresos", euros(kpis["ingresos"]))
@@ -203,8 +228,21 @@ mensual = consultar(
 if mensual.empty:
     st.info("No hay ventas con fecha para los filtros elegidos.")
 else:
-    mensual = mensual.set_index("mes")
-    st.bar_chart(mensual["ingresos"], height=260, color="#0e6f68")
+    st.altair_chart(
+        alt.Chart(mensual, title="Ingresos por mes (cantidad × precio)")
+        .mark_bar(color=COLOR, cornerRadiusEnd=3)
+        .encode(
+            x=alt.X("mes:O", title="Mes (año-mes)", axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("ingresos:Q", title="Ingresos (€)"),
+            tooltip=[
+                alt.Tooltip("mes:O", title="Mes"),
+                TIP_INGRESOS,
+                alt.Tooltip("transacciones:Q", title="Transacciones"),
+            ],
+        )
+        .properties(height=300),
+        width="stretch",
+    )
 
     con_fecha = int(mensual["transacciones"].sum())
     total_filas = int(consultar("SELECT COUNT(*) AS n FROM sales_uuid").iloc[0]["n"])
@@ -219,28 +257,56 @@ izq, der = st.columns([3, 2])
 with izq:
     st.subheader("Top 10 productos por ingresos")
     productos = consultar(SQL_PRODUCTOS.format(filtro=filtro), params)
-    st.dataframe(
-        productos,
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "ingresos": st.column_config.NumberColumn("Ingresos", format="euro"),
-            "unidades": st.column_config.NumberColumn("Unidades", format="%d"),
-        },
-    )
+    grafica, datos = st.tabs(["Gráfica", "Datos"])
+    with grafica:
+        st.altair_chart(
+            barras(
+                productos, "producto", "ingresos",
+                "Los 10 productos que más ingresan",
+                "Producto", "Ingresos (€)",
+                [alt.Tooltip("producto:N", title="Producto"),
+                 alt.Tooltip("categoria:N", title="Categoría"),
+                 TIP_INGRESOS, TIP_UNIDADES],
+            ),
+            width="stretch",
+        )
+    with datos:
+        st.dataframe(
+            productos,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "ingresos": st.column_config.NumberColumn("Ingresos", format="euro"),
+                "unidades": st.column_config.NumberColumn("Unidades", format="%d"),
+            },
+        )
 
 with der:
     st.subheader("Ingresos por categoría")
     categorias_df = consultar(SQL_CATEGORIAS.format(filtro=filtro), params)
-    st.dataframe(
-        categorias_df,
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "ingresos": st.column_config.NumberColumn("Ingresos", format="euro"),
-            "ventas": st.column_config.NumberColumn("Ventas", format="%d"),
-        },
-    )
+    grafica, datos = st.tabs(["Gráfica", "Datos"])
+    with grafica:
+        st.altair_chart(
+            barras(
+                categorias_df, "categoria", "ingresos",
+                "Reparto de ingresos por categoría",
+                "Categoría", "Ingresos (€)",
+                [alt.Tooltip("categoria:N", title="Categoría"),
+                 TIP_INGRESOS,
+                 alt.Tooltip("ventas:Q", title="Ventas")],
+            ),
+            width="stretch",
+        )
+    with datos:
+        st.dataframe(
+            categorias_df,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "ingresos": st.column_config.NumberColumn("Ingresos", format="euro"),
+                "ventas": st.column_config.NumberColumn("Ventas", format="%d"),
+            },
+        )
 
 # --- consultas de clase (tarea 6/11/2025) ----------------------------------
 
@@ -257,6 +323,18 @@ vista = vista or "Ventas por tienda"
 
 if vista == "Ventas por tienda":
     tiendas_df = consultar(SQL_TIENDAS.format(filtro=filtro), params)
+    st.altair_chart(
+        barras(
+            tiendas_df, "tienda", "ingresos",
+            "Total vendido por tienda (tarea nº 7)",
+            "Tienda", "Ingresos (€)",
+            [alt.Tooltip("tienda:N", title="Tienda"),
+             alt.Tooltip("ciudad:N", title="Ciudad"),
+             TIP_INGRESOS, TIP_UNIDADES,
+             alt.Tooltip("ventas:Q", title="Ventas")],
+        ),
+        width="stretch",
+    )
     st.dataframe(
         tiendas_df,
         hide_index=True,
@@ -276,6 +354,15 @@ elif vista == "Más de N unidades":
     if unidades_df.empty:
         st.info(f"Ningún producto llega a {minimo} unidades con los filtros actuales.")
     else:
+        st.altair_chart(
+            barras(
+                unidades_df, "producto", "unidades",
+                f"Productos con más de {minimo} unidades vendidas (tarea nº 8)",
+                "Producto", "Unidades vendidas",
+                [alt.Tooltip("producto:N", title="Producto"), TIP_UNIDADES],
+            ),
+            width="stretch",
+        )
         st.dataframe(
             unidades_df,
             hide_index=True,
