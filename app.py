@@ -18,10 +18,12 @@ AUTOR = "Manuel Landeira"
 DB = Path(__file__).parent / "data" / "test.db"
 COLOR = "#0e6f68"
 
-st.set_page_config(page_title="MALQ · ventas", layout="wide")
-st.title("MALQ · ventas")
-st.markdown(f"**Autor:** {AUTOR}")
-st.caption("Consulta a `data/test.db` · tablas sales_uuid, products_uuid, stores_uuid")
+st.set_page_config(page_title=f"Panel de ventas · {AUTOR}", layout="wide")
+st.title(f"Panel de ventas · {AUTOR}")
+st.caption(
+    "Práctica de Streamlit · datos de `data/test.db` "
+    "(tablas sales_uuid, products_uuid y stores_uuid)"
+)
 
 
 # --- acceso a datos ---------------------------------------------------------
