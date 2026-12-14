@@ -1,52 +1,105 @@
-# MALQ_DASHBOARD
+# MALQ Dashboard
 
-Panel personal de ventas: Streamlit + SQLite. Consulta la base de datos de prueba
-`data/test.db` y muestra ingresos, evolución mensual, productos más vendidos,
-reparto por categoría y las consultas de la tarea del 6/11, con filtros por
-categoría y tienda.
+Panel de ventas hecho con **Streamlit** sobre una base de datos **SQLite**. Convierte las
+consultas SQL de clase en una página interactiva con indicadores, gráficas y tablas.
 
-## Arrancar
+![Vista del panel: título con el autor y gráfica de pedidos con y sin fecha](docs/captura.png)
+
+## Contenido
+
+- [Descripción del proyecto](#descripción-del-proyecto)
+- [Instalación](#instalación)
+- [Ejecución](#ejecución)
+- [Estructura del repositorio](#estructura-del-repositorio)
+- [Flujo de trabajo con Git](#flujo-de-trabajo-con-git)
+- [Autor](#autor)
+
+## Descripción del proyecto
+
+La aplicación lee `data/test.db` (tablas `sales_uuid`, `products_uuid` y `stores_uuid`) en
+modo solo lectura. Está pensada para alguien sin conocimientos técnicos: cada sección empieza
+con una frase que resume el dato, sigue con la gráfica y termina con la consulta SQL de la
+que sale.
+
+| Sección | Qué enseña |
+| --- | --- |
+| 1. Pedidos con y sin fecha | Barras con cuántos pedidos tienen la fecha a `NULL` y cuántos la tienen bien. |
+| 2. Unidades por producto y día | Barras apiladas con las unidades vendidas de cada producto en cada día del último mes con datos. |
+| 3. Categorías vendidas | Tarta con el reparto por categoría de todo el histórico, incluidos los pedidos sin fecha. |
+| 4. Panel general | Indicadores, evolución mensual, top 10 de productos, ingresos por categoría y tres consultas de la tarea de SQL, con filtros por categoría y tienda. |
+
+Todas las gráficas llevan título, ejes rotulados y un *tooltip* con el detalle al pasar el
+ratón.
+
+Dos detalles de los datos que el panel avisa en pantalla en lugar de esconder:
+
+- El último mes con datos (enero de 2026) solo tiene un pedido, así que la gráfica de la
+  sección 2 sale casi vacía. Un desplegable permite ver cualquier otro mes.
+- Algunas ventas apuntan a productos o tiendas que no están en el catálogo; se agrupan como
+  «(sin producto)», «(sin categoría)» y «(sin tienda)».
+
+## Instalación
+
+Solo hace falta [uv](https://docs.astral.sh/uv/getting-started/installation/); él se encarga de
+descargar Python 3.13 y las dependencias. Para la opción con contenedor hace falta
+[podman](https://podman.io/docs/installation).
+
+```bash
+git clone https://github.com/Shyshinnyboy/MALQ_DASHBOARD.git
+cd MALQ_DASHBOARD
+uv sync
+```
+
+`uv sync` crea el entorno virtual `.venv` con las versiones exactas de `uv.lock`. Es opcional:
+`uv run` lo hace solo la primera vez si aún no existe.
+
+## Ejecución
+
+### Con uv
 
 ```bash
 uv run streamlit run app.py
 ```
 
-## Estructura
+La página queda en <http://localhost:8501>. Para parar, `Ctrl+C`.
+
+### Con podman
+
+```bash
+podman build -t malq-dashboard .
+podman run --rm -p 8501:8501 malq-dashboard
+```
+
+La página queda en la misma dirección, <http://localhost:8501>. Para parar, `Ctrl+C`.
+
+Si el puerto 8501 ya está ocupado, publica otro del lado del host (por ejemplo
+`-p 8080:8501`) y abre <http://localhost:8080>.
+
+## Estructura del repositorio
 
 ```
-app.py            panel y consultas SQL
-data/test.db      base de datos (sales_uuid, products_uuid, stores_uuid)
-src/              paquete del proyecto
-pyproject.toml    dependencias (streamlit) y metadatos
+app.py            página de Streamlit: consultas SQL, gráficas y tablas
+data/test.db      base de datos SQLite de prueba
+src/              paquete Python del proyecto
+pyproject.toml    metadatos y dependencias
 uv.lock           versiones exactas de las dependencias
+Dockerfile        imagen para ejecutar la práctica con podman
 ```
 
-## Añadir dependencias
+## Flujo de trabajo con Git
+
+- `main` contiene la versión entregable.
+- `dev` es la rama de integración.
+- Cada desarrollo va en su propia rama (`feature/…`, `docs/…`), que sale de `dev` y vuelve a
+  ella mediante una *pull request*. Cuando `dev` está probada, se lleva a `main` con otra.
 
 ```bash
-uv add <paquete>
+git switch dev && git pull
+git switch -c feature/mi-cambio
+# ...cambios y commits...
+git push -u origin feature/mi-cambio   # y se abre la pull request hacia dev
 ```
 
-## Ramas: `main` y `dev`
+## Autor
 
-- `main` → versión buena (lo que se enseña o se publica).
-- `dev` → donde se trabaja el día a día.
-
-Trabajo diario, en `dev`:
-
-```bash
-git checkout dev
-git add .
-git commit -m "lo que hayas cambiado"
-git push
-```
-
-Pasar lo de `dev` a `main` cuando funcione:
-
-```bash
-git checkout main
-git pull
-git merge dev
-git push
-git checkout dev   # volver a trabajar
-```
+Manuel Landeira — práctica evaluable de Streamlit.
