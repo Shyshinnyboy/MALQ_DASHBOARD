@@ -252,11 +252,17 @@ name = "malq-dashboard"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "altair" },
+    { name = "pandas" },
     { name = "streamlit" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "streamlit", specifier = ">=1.67.0" }]
+requires-dist = [
+    { name = "altair", specifier = ">=5" },
+    { name = "pandas", specifier = ">=2" },
+    { name = "streamlit", specifier = ">=1.67.0" },
+]
 
 [[package]]
 name = "markupsafe"
