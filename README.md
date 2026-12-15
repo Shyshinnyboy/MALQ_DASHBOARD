@@ -1,7 +1,7 @@
 # MALQ Dashboard
 
-Panel de ventas hecho con **Streamlit** sobre una base de datos **SQLite**. Convierte las
-consultas SQL de clase en una página interactiva con indicadores, gráficas y tablas.
+Panel de ventas hecho con **Streamlit** sobre una base de datos **SQLite**. Enseña, en una
+sola página, las tres gráficas que pide el jefe de tienda, cada una con su consulta SQL.
 
 ![Vista del panel: título con el autor y gráfica de pedidos con y sin fecha](docs/captura.png)
 
@@ -16,7 +16,7 @@ consultas SQL de clase en una página interactiva con indicadores, gráficas y t
 
 ## Descripción del proyecto
 
-La aplicación lee `data/test.db` (tablas `sales_uuid`, `products_uuid` y `stores_uuid`) en
+La aplicación lee `data/test.db` (tablas `sales_uuid` y `products_uuid`) en
 modo solo lectura. Está pensada para alguien sin conocimientos técnicos: cada sección empieza
 con una frase que resume el dato, sigue con la gráfica y termina con la consulta SQL de la
 que sale.
@@ -26,21 +26,17 @@ que sale.
 | 1. Pedidos con y sin fecha | Barras con cuántos pedidos tienen la fecha a `NULL` y cuántos la tienen bien. |
 | 2. Unidades por producto y día | Barras apiladas con las unidades vendidas de cada producto en cada día del último mes con datos. |
 | 3. Categorías vendidas | Tarta con el reparto por categoría de todo el histórico, incluidos los pedidos sin fecha. |
-| 4. Panel general | Indicadores, evolución mensual, top 10 de productos, ingresos por categoría y tres consultas de la tarea de SQL. |
 
 Todas las gráficas llevan título, ejes rotulados y un *tooltip* con el detalle al pasar el
-ratón.
-
-Los filtros de la barra lateral (categoría y tienda) se aplican a **toda la página**. Sin
-nada elegido se ven todos los datos, que es lo que pide el enunciado; al elegir algo, un
-aviso arriba dice qué filtros hay activos y cada consulta SQL se muestra con su filtro.
+ratón. La sección 2 arranca en el último mes con datos y tiene un desplegable para ver
+cualquier otro.
 
 Tres detalles de los datos que el panel avisa en pantalla en lugar de esconder:
 
 - El último mes con datos (enero de 2026) solo tiene un pedido, así que la gráfica de la
   sección 2 sale casi vacía. Un desplegable permite ver cualquier otro mes.
-- Algunas ventas apuntan a productos o tiendas que no están en el catálogo; se agrupan como
-  «(sin producto)», «(sin categoría)» y «(sin tienda)».
+- Algunas ventas apuntan a productos que no están en el catálogo; se agrupan como
+  «(sin producto)» y «(sin categoría)».
 - Un pedido aparece dos veces con el mismo `transaction_id`: una sin fecha y otra con fecha
   de enero de 2026. Las gráficas cuentan las 201 filas tal como están en la tabla.
 
@@ -84,7 +80,7 @@ Si el puerto 8501 ya está ocupado, publica otro del lado del host (por ejemplo
 ## Estructura del repositorio
 
 ```
-app.py            página de Streamlit: consultas SQL, gráficas y tablas
+app.py            página de Streamlit: las consultas SQL y sus gráficas
 data/test.db      base de datos SQLite de prueba
 src/              paquete Python del proyecto
 pyproject.toml    metadatos y dependencias
