@@ -168,9 +168,13 @@ def opciones() -> tuple[list[str], list[str], dict]:
 categorias, tiendas, huerfanos = opciones()
 
 with st.sidebar:
-    st.subheader("Filtros del panel general")
+    st.subheader("Filtros")
     sel_cat = st.multiselect("Categoría", categorias, placeholder="Todas")
     sel_tie = st.multiselect("Tienda", tiendas, placeholder="Todas")
+    st.caption(
+        "Se aplican a toda la página. Sin nada elegido se ven todos los datos, "
+        "que es lo que pide el enunciado."
+    )
     st.caption(f"Práctica de Streamlit · {AUTOR}")
     st.caption(
         f"Sin correspondencia en el catálogo: {int(huerfanos['productos'])} ventas sin producto, "
@@ -187,6 +191,24 @@ if sel_tie:
 
 filtro = ("WHERE " + " AND ".join(condiciones)) if condiciones else ""
 params = tuple(valores)
+hay_filtros = bool(condiciones)
+
+# El mismo filtro para las gráficas 1 a 3, que consultan sales_uuid (alias s) sin
+# pasar por la vista. Usa los mismos parámetros y en el mismo orden que `filtro`.
+cond_ventas = []
+if sel_cat:
+    cond_ventas.append(
+        "s.product_id IN (SELECT product_id FROM products_uuid\n"
+        f"                       WHERE category IN ({', '.join('?' * len(sel_cat))}))"
+    )
+if sel_tie:
+    cond_ventas.append(
+        "s.store_id IN (SELECT store_id FROM stores_uuid\n"
+        f"                     WHERE store_name IN ({', '.join('?' * len(sel_tie))}))"
+    )
+# `donde` abre un WHERE propio; `ademas` se suma a un WHERE que ya existe.
+donde = ("\nWHERE " + "\n  AND ".join(cond_ventas)) if cond_ventas else ""
+ademas = "".join(f"\n  AND {c}" for c in cond_ventas)
 
 # --- KPIs -------------------------------------------------------------------
 
@@ -218,8 +240,8 @@ TIP_UNIDADES = alt.Tooltip("unidades:Q", title="Unidades", format=",d")
 
 
 # --- gráficas pedidas en la práctica ----------------------------------------
-# No dependen de los filtros de la barra lateral: el enunciado fija qué datos
-# entran en cada una (todos los pedidos, el último mes, todo el histórico).
+# Sin filtros enseñan justo lo que fija el enunciado (todos los pedidos, el último
+# mes, todo el histórico). Con filtros, lo mismo pero solo de esa categoría o tienda.
 
 COLOR_AVISO = "#c8553d"
 # Los rótulos que van fuera de las marcas siguen al tema (claro u oscuro) de la página.
@@ -233,17 +255,17 @@ SELECT CASE WHEN transaction_date IS NULL THEN 'Sin fecha (NULL)'
             ELSE 'Con fecha'
        END      AS estado,
        COUNT(*) AS pedidos
-FROM sales_uuid
+FROM sales_uuid s{donde}
 GROUP BY estado
 ORDER BY pedidos DESC
 """
 
 # 2a. Meses con datos, del más reciente al más antiguo (el primero es el último mes)
 SQL_MESES = """
-SELECT strftime('%Y-%m', transaction_date) AS mes,
-       COUNT(*)                            AS pedidos
-FROM sales_uuid
-WHERE transaction_date IS NOT NULL
+SELECT strftime('%Y-%m', s.transaction_date) AS mes,
+       COUNT(*)                              AS pedidos
+FROM sales_uuid s
+WHERE s.transaction_date IS NOT NULL{ademas}
 GROUP BY mes
 ORDER BY mes DESC
 """
@@ -255,7 +277,7 @@ SELECT date(s.transaction_date)                   AS dia,
        SUM(s.quantity)                            AS unidades
 FROM sales_uuid s
 LEFT JOIN products_uuid p ON p.product_id = s.product_id
-WHERE strftime('%Y-%m', s.transaction_date) = ?
+WHERE strftime('%Y-%m', s.transaction_date) = ?{ademas}
 GROUP BY dia, producto
 ORDER BY dia, unidades DESC
 """
@@ -268,7 +290,7 @@ SELECT COALESCE(p.category, '(sin categoría)') AS categoria,
        ROUND(100.0 * SUM(s.quantity)
              / SUM(SUM(s.quantity)) OVER (), 1) AS porcentaje
 FROM sales_uuid s
-LEFT JOIN products_uuid p ON p.product_id = s.product_id
+LEFT JOIN products_uuid p ON p.product_id = s.product_id{donde}
 GROUP BY categoria
 ORDER BY unidades DESC
 """
@@ -293,56 +315,102 @@ def mostrar_sql(sql: str, nota: str | None = None) -> None:
         st.caption(nota)
 
 
+def lista_sql(valores_sql: tuple) -> str:
+    """('Snacks', 'Dairy') -> "'Snacks', 'Dairy'"."""
+    return ", ".join(f"'{v}'" for v in valores_sql)
+
+
+# Las consultas ya con el filtro puesto, y la nota con los valores de sus `?`.
+sql_fechas = SQL_FECHAS.format(donde=donde)
+sql_meses = SQL_MESES.format(ademas=ademas)
+sql_diario = SQL_DIARIO.format(ademas=ademas)
+sql_tarta = SQL_TARTA.format(donde=donde)
+NOTA_FILTROS = (
+    f"Parámetros `?` de los filtros, en orden: {lista_sql(params)}."
+    if hay_filtros else None
+)
+
+if hay_filtros:
+    activos = []
+    if sel_cat:
+        activos.append("categoría " + ", ".join(sel_cat))
+    if sel_tie:
+        activos.append("tienda " + ", ".join(sel_tie))
+    st.info(
+        f"**Filtros activos:** {' · '.join(activos)}. Todas las gráficas muestran "
+        "solo esos pedidos. Quítalos en la barra lateral para volver a ver todo.",
+        icon=":material/filter_alt:",
+    )
+else:
+    st.caption(
+        "Se muestran todos los pedidos. En la barra lateral puedes filtrar la página "
+        "entera por categoría y por tienda."
+    )
+
+
 # --- 1. pedidos con y sin fecha ----------------------------------------------
 
 st.header("1. Pedidos con y sin fecha")
-fechas = consultar(SQL_FECHAS)
+fechas = consultar(sql_fechas, params)
 total_pedidos = int(fechas["pedidos"].sum())
-recuento = dict(zip(fechas["estado"], fechas["pedidos"].astype(int)))
-sin_fecha = recuento.get("Sin fecha (NULL)", 0)
-con_fecha_ok = recuento.get("Con fecha", 0)
 
-st.markdown(
-    f"De los **{total_pedidos} pedidos** registrados, **{sin_fecha} no tienen "
-    f"fecha** ({porcentaje(100 * sin_fecha / total_pedidos)}) y "
-    f"**{con_fecha_ok} la tienen bien** "
-    f"({porcentaje(100 * con_fecha_ok / total_pedidos)})."
-)
-base = alt.Chart(
-    fechas, title="Número de pedidos según tengan o no fecha registrada"
-).encode(
-    x=alt.X("estado:N", sort="-y", title="Estado de la fecha del pedido",
-            axis=alt.Axis(labelAngle=0)),
-    y=alt.Y("pedidos:Q", title="Número de pedidos"),
-)
-st.altair_chart(
-    (
-        base.mark_bar(cornerRadiusEnd=3, size=110).encode(
-            color=alt.Color(
-                "estado:N",
-                scale=alt.Scale(domain=["Con fecha", "Sin fecha (NULL)"],
-                                range=[COLOR, COLOR_AVISO]),
-                legend=None,
-            ),
-            tooltip=[alt.Tooltip("estado:N", title="Estado"),
-                     alt.Tooltip("pedidos:Q", title="Pedidos")],
-        )
-        # el total, en blanco y dentro de la barra: se lee en tema claro y oscuro
-        + base.mark_text(dy=18, fontSize=16, fontWeight="bold", color="white").encode(
-            text="pedidos:Q"
-        )
-    ).properties(height=340),
-    width="stretch",
-)
-mostrar_sql(SQL_FECHAS)
+if total_pedidos == 0:
+    st.info("Ningún pedido cumple los filtros elegidos.")
+else:
+    recuento = dict(zip(fechas["estado"], fechas["pedidos"].astype(int)))
+    sin_fecha = recuento.get("Sin fecha (NULL)", 0)
+    con_fecha_ok = recuento.get("Con fecha", 0)
+    ambito = "que cumplen los filtros" if hay_filtros else "registrados"
+
+    st.markdown(
+        f"De los **{total_pedidos} pedidos** {ambito}, **{sin_fecha} no tienen "
+        f"fecha** ({porcentaje(100 * sin_fecha / total_pedidos)}) y "
+        f"**{con_fecha_ok} la tienen bien** "
+        f"({porcentaje(100 * con_fecha_ok / total_pedidos)})."
+    )
+    base = alt.Chart(
+        fechas, title="Número de pedidos según tengan o no fecha registrada"
+    ).encode(
+        # orden de la consulta (de más a menos pedidos); en una gráfica por capas
+        # sort="-y" no se aplica, así que se pasa la lista ya ordenada
+        x=alt.X("estado:N", sort=fechas["estado"].tolist(),
+                title="Estado de la fecha del pedido",
+                axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("pedidos:Q", title="Número de pedidos",
+                axis=alt.Axis(tickMinStep=1)),
+    )
+    st.altair_chart(
+        (
+            base.mark_bar(cornerRadiusEnd=3, size=110).encode(
+                color=alt.Color(
+                    "estado:N",
+                    scale=alt.Scale(domain=["Con fecha", "Sin fecha (NULL)"],
+                                    range=[COLOR, COLOR_AVISO]),
+                    legend=None,
+                ),
+                tooltip=[alt.Tooltip("estado:N", title="Estado"),
+                         alt.Tooltip("pedidos:Q", title="Pedidos")],
+            )
+            # el total, encima de la barra: cabe aunque la barra sea muy baja
+            + base.mark_text(dy=-10, fontSize=16, fontWeight="bold",
+                             color=COLOR_TEXTO).encode(text="pedidos:Q")
+        ).properties(height=340),
+        width="stretch",
+    )
+mostrar_sql(sql_fechas, NOTA_FILTROS)
 
 # --- 2. unidades por producto y día del último mes ---------------------------
 
 st.header("2. Unidades vendidas por producto y día en el último mes")
-meses = consultar(SQL_MESES)
+meses = consultar(sql_meses, params)
 
 if meses.empty:
-    st.info("Ningún pedido tiene fecha, así que no hay un último mes que mostrar.")
+    st.info(
+        "Ningún pedido con fecha cumple los filtros elegidos, así que no hay un "
+        "último mes que mostrar."
+        if hay_filtros
+        else "Ningún pedido tiene fecha, así que no hay un último mes que mostrar."
+    )
 else:
     ultimo_mes = meses.iloc[0]["mes"]
     mes_sel = st.selectbox(
@@ -353,7 +421,7 @@ else:
         + (" (último mes con datos)" if m == ultimo_mes else ""),
         help="Por defecto, el último mes con datos. Puedes elegir otro para comparar.",
     )
-    diario = consultar(SQL_DIARIO, (mes_sel,))
+    diario = consultar(sql_diario, (mes_sel, *params))
     pedidos_mes = int(meses.loc[meses["mes"] == mes_sel, "pedidos"].iloc[0])
 
     st.markdown(
@@ -392,64 +460,69 @@ else:
         width="stretch",
     )
     mostrar_sql(
-        SQL_DIARIO,
-        f"Parámetro `?` = '{mes_sel}'. El último mes con datos es la primera fila "
-        "de esta otra consulta:",
+        sql_diario,
+        f"Parámetros `?`, en orden: {lista_sql((mes_sel, *params))}. El último mes "
+        "con datos es la primera fila de esta otra consulta:",
     )
-    st.code(SQL_MESES.strip(), language="sql")
+    st.code(sql_meses.strip(), language="sql")
 
 # --- 3. categorías vendidas en todo el histórico -----------------------------
 
 st.header("3. Categorías de producto vendidas en todo el histórico")
-tarta = consultar(SQL_TARTA)
-# Solo se rotulan las porciones grandes; el resto se lee en la leyenda y el tooltip.
-tarta["etiqueta"] = tarta["porcentaje"].map(lambda v: porcentaje(v) if v >= 4 else "")
-orden = tarta["categoria"].tolist()
-lider = tarta.iloc[0]
+tarta = consultar(sql_tarta, params)
 
-st.markdown(
-    f"Se han vendido productos de **{len(tarta)} categorías**, "
-    f"**{int(tarta['unidades'].sum())} unidades** en total, contando también los "
-    f"pedidos sin fecha. La que más vende es **{lider['categoria']}**, con "
-    f"{int(lider['unidades'])} unidades ({porcentaje(lider['porcentaje'])})."
-)
-base = alt.Chart(
-    tarta,
-    title=alt.TitleParams(
-        "Unidades vendidas por categoría (incluye pedidos sin fecha)", frame="bounds"
-    ),
-).encode(
-    theta=alt.Theta("unidades:Q", stack=True),
-    order=alt.Order("unidades:Q", sort="descending"),
-)
-st.altair_chart(
-    (
-        base.mark_arc(outerRadius=140, stroke="#ffffff", strokeWidth=1).encode(
-            color=alt.Color(
-                "categoria:N",
-                sort=orden,
-                scale=alt.Scale(scheme="tableau20"),
-                legend=alt.Legend(title="Categoría", labelLimit=220, rowPadding=3),
-            ),
-            tooltip=[alt.Tooltip("categoria:N", title="Categoría"),
-                     TIP_UNIDADES,
-                     alt.Tooltip("porcentaje:Q", title="% de las unidades"),
-                     alt.Tooltip("pedidos:Q", title="Pedidos")],
-        )
-        + base.mark_text(radius=164, fontSize=12, color=COLOR_TEXTO).encode(
-            text="etiqueta:N", detail="categoria:N"
-        )
-    ).properties(height=440),
-    width="stretch",
-)
+if tarta.empty:
+    st.info("Ningún pedido cumple los filtros elegidos.")
+else:
+    # Solo se rotulan las porciones grandes; el resto se lee en la leyenda y el tooltip.
+    tarta["etiqueta"] = tarta["porcentaje"].map(lambda v: porcentaje(v) if v >= 4 else "")
+    orden = tarta["categoria"].tolist()
+    lider = tarta.iloc[0]
+
+    st.markdown(
+        f"Se han vendido productos de **{len(tarta)} "
+        f"{'categoría' if len(tarta) == 1 else 'categorías'}**, "
+        f"**{int(tarta['unidades'].sum())} unidades** en total, contando también los "
+        f"pedidos sin fecha. La que más vende es **{lider['categoria']}**, con "
+        f"{int(lider['unidades'])} unidades ({porcentaje(lider['porcentaje'])})."
+    )
+    base = alt.Chart(
+        tarta,
+        title=alt.TitleParams(
+            "Unidades vendidas por categoría (incluye pedidos sin fecha)", frame="bounds"
+        ),
+    ).encode(
+        theta=alt.Theta("unidades:Q", stack=True),
+        order=alt.Order("unidades:Q", sort="descending"),
+    )
+    st.altair_chart(
+        (
+            base.mark_arc(outerRadius=140, stroke="#ffffff", strokeWidth=1).encode(
+                color=alt.Color(
+                    "categoria:N",
+                    sort=orden,
+                    scale=alt.Scale(scheme="tableau20"),
+                    legend=alt.Legend(title="Categoría", labelLimit=220, rowPadding=3),
+                ),
+                tooltip=[alt.Tooltip("categoria:N", title="Categoría"),
+                         TIP_UNIDADES,
+                         alt.Tooltip("porcentaje:Q", title="% de las unidades"),
+                         alt.Tooltip("pedidos:Q", title="Pedidos")],
+            )
+            + base.mark_text(radius=164, fontSize=12, color=COLOR_TEXTO).encode(
+                text="etiqueta:N", detail="categoria:N"
+            )
+        ).properties(height=440),
+        width="stretch",
+    )
 mostrar_sql(
-    SQL_TARTA,
-    "No hay filtro de fecha, así que entran también los pedidos con la fecha a NULL.",
+    sql_tarta,
+    "No hay filtro de fecha, así que entran también los pedidos con la fecha a NULL."
+    + (f" {NOTA_FILTROS}" if NOTA_FILTROS else ""),
 )
 
 st.divider()
 st.header("4. Panel general de ventas")
-st.caption("Los filtros de la barra lateral se aplican a esta sección.")
 
 kpis = consultar(SQL_KPIS.format(filtro=filtro), params).iloc[0]
 c1, c2, c3, c4 = st.columns(4)
