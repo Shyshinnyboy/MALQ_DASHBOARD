@@ -35,12 +35,14 @@ Los filtros de la barra lateral (categoría y tienda) se aplican a **toda la pá
 nada elegido se ven todos los datos, que es lo que pide el enunciado; al elegir algo, un
 aviso arriba dice qué filtros hay activos y cada consulta SQL se muestra con su filtro.
 
-Dos detalles de los datos que el panel avisa en pantalla en lugar de esconder:
+Tres detalles de los datos que el panel avisa en pantalla en lugar de esconder:
 
 - El último mes con datos (enero de 2026) solo tiene un pedido, así que la gráfica de la
   sección 2 sale casi vacía. Un desplegable permite ver cualquier otro mes.
 - Algunas ventas apuntan a productos o tiendas que no están en el catálogo; se agrupan como
   «(sin producto)», «(sin categoría)» y «(sin tienda)».
+- Un pedido aparece dos veces con el mismo `transaction_id`: una sin fecha y otra con fecha
+  de enero de 2026. Las gráficas cuentan las 201 filas tal como están en la tabla.
 
 ## Instalación
 

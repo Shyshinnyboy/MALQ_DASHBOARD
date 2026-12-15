@@ -11,6 +11,7 @@ día del último mes con datos, y reparto por categoría de todo el histórico.
 Arranque:  uv run streamlit run app.py
 """
 
+import calendar
 import sqlite3
 from pathlib import Path
 
@@ -86,7 +87,7 @@ SELECT producto, categoria,
        SUM(quantity) AS unidades, SUM(quantity * price) AS ingresos
 FROM v {filtro}
 GROUP BY producto, categoria
-ORDER BY ingresos DESC
+ORDER BY ingresos DESC, producto
 LIMIT 10
 """
 )
@@ -260,6 +261,12 @@ GROUP BY estado
 ORDER BY pedidos DESC
 """
 
+# 1b. Control de calidad: filas cuyo identificador de pedido ya ha salido antes
+SQL_REPETIDOS = """
+SELECT COUNT(*) - COUNT(DISTINCT s.transaction_id) AS repetidos
+FROM sales_uuid s{donde}
+"""
+
 # 2a. Meses con datos, del más reciente al más antiguo (el primero es el último mes)
 SQL_MESES = """
 SELECT strftime('%Y-%m', s.transaction_date) AS mes,
@@ -322,6 +329,7 @@ def lista_sql(valores_sql: tuple) -> str:
 
 # Las consultas ya con el filtro puesto, y la nota con los valores de sus `?`.
 sql_fechas = SQL_FECHAS.format(donde=donde)
+sql_repetidos = SQL_REPETIDOS.format(donde=donde)
 sql_meses = SQL_MESES.format(ademas=ademas)
 sql_diario = SQL_DIARIO.format(ademas=ademas)
 sql_tarta = SQL_TARTA.format(donde=donde)
@@ -397,6 +405,14 @@ else:
         ).properties(height=340),
         width="stretch",
     )
+    repetidos = int(consultar(sql_repetidos, params).iloc[0]["repetidos"])
+    if repetidos:
+        st.caption(
+            f"Aviso sobre los datos: {repetidos} fila(s) repiten el identificador "
+            "(`transaction_id`) de otro pedido. La gráfica cuenta las "
+            f"{total_pedidos} filas tal como están en la tabla; identificadores "
+            f"distintos hay {total_pedidos - repetidos}."
+        )
 mostrar_sql(sql_fechas, NOTA_FILTROS)
 
 # --- 2. unidades por producto y día del último mes ---------------------------
@@ -422,6 +438,10 @@ else:
         help="Por defecto, el último mes con datos. Puedes elegir otro para comparar.",
     )
     diario = consultar(sql_diario, (mes_sel, *params))
+    # El eje lleva todos los días del mes, también los que no tuvieron ventas.
+    anio_sel, num_mes = (int(parte) for parte in mes_sel.split("-"))
+    dias_mes = [f"{mes_sel}-{d:02d}"
+                for d in range(1, calendar.monthrange(anio_sel, num_mes)[1] + 1)]
     pedidos_mes = int(meses.loc[meses["mes"] == mes_sel, "pedidos"].iloc[0])
 
     st.markdown(
@@ -440,12 +460,14 @@ else:
             diario,
             title=f"Unidades vendidas de cada producto por día · {mes_legible(mes_sel)}",
         )
-        .mark_bar(cornerRadiusEnd=3, size=38)
+        .mark_bar(cornerRadiusEnd=3)
         .encode(
             x=alt.X(
                 "dia:O",
                 title=f"Día del mes ({mes_legible(mes_sel)})",
-                axis=alt.Axis(labelAngle=0, labelExpr="slice(datum.label, 8)"),
+                scale=alt.Scale(domain=dias_mes),
+                axis=alt.Axis(labelAngle=0,
+                              labelExpr="toNumber(slice(datum.label, 8))"),
             ),
             y=alt.Y("unidades:Q", title="Unidades vendidas",
                     axis=alt.Axis(tickMinStep=1)),
@@ -477,14 +499,23 @@ else:
     # Solo se rotulan las porciones grandes; el resto se lee en la leyenda y el tooltip.
     tarta["etiqueta"] = tarta["porcentaje"].map(lambda v: porcentaje(v) if v >= 4 else "")
     orden = tarta["categoria"].tolist()
-    lider = tarta.iloc[0]
+    # «(sin categoría)» agrupa productos que no están en el catálogo: no es una categoría.
+    es_real = tarta["categoria"] != "(sin categoría)"
+    n_cat = int(es_real.sum())
+    uds_sin_cat = int(tarta.loc[~es_real, "unidades"].sum())
+    lider = tarta[es_real].iloc[0] if n_cat else tarta.iloc[0]
 
     st.markdown(
-        f"Se han vendido productos de **{len(tarta)} "
-        f"{'categoría' if len(tarta) == 1 else 'categorías'}**, "
+        f"Se han vendido productos de **{n_cat} "
+        f"{'categoría' if n_cat == 1 else 'categorías'}**, "
         f"**{int(tarta['unidades'].sum())} unidades** en total, contando también los "
         f"pedidos sin fecha. La que más vende es **{lider['categoria']}**, con "
         f"{int(lider['unidades'])} unidades ({porcentaje(lider['porcentaje'])})."
+        + (
+            f" Otras {uds_sin_cat} unidades son de productos que no están en el "
+            "catálogo y salen como «(sin categoría)»."
+            if uds_sin_cat else ""
+        )
     )
     base = alt.Chart(
         tarta,
@@ -559,7 +590,7 @@ else:
     )
 
     con_fecha = int(mensual["transacciones"].sum())
-    total_filas = int(consultar("SELECT COUNT(*) AS n FROM sales_uuid").iloc[0]["n"])
+    total_filas = int(kpis["transacciones"])  # las ventas que cumplen los filtros
     st.caption(
         f"{con_fecha} de {total_filas} ventas tienen fecha; el resto no entra en la evolución mensual."
     )
@@ -661,12 +692,13 @@ if vista == "Ventas por tienda":
     )
 
 elif vista == "Más de N unidades":
-    minimo = st.slider("Unidades vendidas como mínimo", 1, 100, 10, step=1)
+    minimo = st.slider("Enseñar los productos con más de estas unidades vendidas",
+                       1, 50, 10, step=1)
     unidades_df = consultar(
         SQL_MIN_UNIDADES.format(filtro=filtro), (*valores, minimo)
     )
     if unidades_df.empty:
-        st.info(f"Ningún producto llega a {minimo} unidades con los filtros actuales.")
+        st.info(f"Ningún producto supera las {minimo} unidades con los filtros actuales.")
     else:
         st.altair_chart(
             barras(
