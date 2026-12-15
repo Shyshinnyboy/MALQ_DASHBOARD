@@ -26,10 +26,14 @@ que sale.
 | 1. Pedidos con y sin fecha | Barras con cuántos pedidos tienen la fecha a `NULL` y cuántos la tienen bien. |
 | 2. Unidades por producto y día | Barras apiladas con las unidades vendidas de cada producto en cada día del último mes con datos. |
 | 3. Categorías vendidas | Tarta con el reparto por categoría de todo el histórico, incluidos los pedidos sin fecha. |
-| 4. Panel general | Indicadores, evolución mensual, top 10 de productos, ingresos por categoría y tres consultas de la tarea de SQL, con filtros por categoría y tienda. |
+| 4. Panel general | Indicadores, evolución mensual, top 10 de productos, ingresos por categoría y tres consultas de la tarea de SQL. |
 
 Todas las gráficas llevan título, ejes rotulados y un *tooltip* con el detalle al pasar el
 ratón.
+
+Los filtros de la barra lateral (categoría y tienda) se aplican a **toda la página**. Sin
+nada elegido se ven todos los datos, que es lo que pide el enunciado; al elegir algo, un
+aviso arriba dice qué filtros hay activos y cada consulta SQL se muestra con su filtro.
 
 Dos detalles de los datos que el panel avisa en pantalla en lugar de esconder:
 
